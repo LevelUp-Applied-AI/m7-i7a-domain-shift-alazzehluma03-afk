@@ -28,10 +28,14 @@ def load_classifier(model_hub_id: str):
 
     Returns (model, tokenizer).
     """
-    # TODO: AutoModelForSequenceClassification.from_pretrained(model_hub_id)
-    # TODO: AutoTokenizer.from_pretrained(model_hub_id)
-    # TODO: return both
-    raise NotImplementedError
+    #  AutoModelForSequenceClassification.from_pretrained(model_hub_id)
+    model = AutoModelForSequenceClassification.from_pretrained(model_hub_id)    
+    # AutoTokenizer.from_pretrained(model_hub_id)
+    tokenizer = AutoTokenizer.from_pretrained(model_hub_id)
+    #  return both
+    return model, tokenizer
+
+    
 
 
 def predict(text: str, model, tokenizer):
@@ -42,14 +46,25 @@ def predict(text: str, model, tokenizer):
 
     Returns (predicted_label_name, predicted_probability).
     """
-    # TODO: tokenize text with truncation, max_length=128, return_tensors="pt"
-    # TODO: forward pass under torch.no_grad()
-    # TODO: softmax the logits along the last dim
-    # TODO: get argmax index and the probability at that index
-    # TODO: convert the index to a label name using model.config.id2label
-    # TODO: return (label_name, float(probability))
-    raise NotImplementedError
-
+    # tokenize text with truncation, max_length=128, return_tensors="pt"
+    inputs = tokenizer(
+        text,
+        truncation=True,
+        max_length=128,
+        return_tensors="pt",
+    )
+    #  forward pass under torch.no_grad()
+    with torch.no_grad():
+     outputs = model(**inputs)
+    #  softmax the logits along the last dim
+    probs = torch.softmax(outputs.logits, dim=-1) 
+    # get argmax index and the probability at that index
+    pred_idx = int(torch.argmax(probs, dim=-1).item())
+    pred_prob = float(probs[0, pred_idx].item())
+    # convert the index to a label name using model.config.id2label
+    pred_label = model.config.id2label[pred_idx]
+    # return (label_name, float(probability))
+    return pred_label,pred_prob
 
 def apply_to_corpus(csv_path: str, model_hub_id: str, output_path: str) -> None:
     """
@@ -60,13 +75,35 @@ def apply_to_corpus(csv_path: str, model_hub_id: str, output_path: str) -> None:
     Output columns: article_id, text_excerpt, predicted_label, predicted_probability.
     text_excerpt is the first 200 characters of the article text.
     """
-    # TODO: load model and tokenizer once (do not re-load per row)
-    # TODO: read the CSV with pandas
-    # TODO: iterate over rows, calling predict() on the `text` column
-    # TODO: build a DataFrame with the four output columns
-    # TODO: write to output_path with index=False
-    raise NotImplementedError
-
+    # load model and tokenizer once (do not re-load per row)
+    print(f"Loading model '{model_hub_id}' …")
+    model, tokenizer = load_classifier(model_hub_id)   # load once
+    # read the CSV with pandas
+    print(f"Reading corpus from '{csv_path}' …")
+    df = pd.read_csv(csv_path)
+    #  iterate over rows, calling predict() on the `text` column
+    records = []
+    total = len(df)
+ 
+    for i, row in df.iterrows():
+        text = str(row["text"])
+        label, prob = predict(text, model, tokenizer)
+        records.append(
+            {
+                "article_id": row["article_id"],
+                "text_excerpt": text[:200],
+                "predicted_label": label,
+                "predicted_probability": round(prob, 6),
+            }
+        )
+    # Simple progress indicator every 50 rows
+        if (i + 1) % 50 == 0 or (i + 1) == total:
+            print(f"  {i + 1}/{total} rows processed …")
+    # build a DataFrame with the four output columns
+    out_df = pd.DataFrame(records)
+    #  write to output_path with index=False
+    out_df.to_csv(output_path, index=False)
+    print(f"Predictions written to '{output_path}' ({len(out_df)} rows).")
 
 def main() -> None:
     """Read env vars; orchestrate."""
